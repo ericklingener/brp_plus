@@ -28,30 +28,44 @@
 #     en egen kulör (TEMA = turkos, ASPEKTER = blå, INDIKATORER = lila) med
 #     ljus ton som bandfyllnad, mellan som nodfyllnad och mörk som ram/text.
 # install.packages(c("dplyr", "glue", "DiagrammeR", "stringr", "tibble"))
-library(dplyr)
-library(glue)
-library(DiagrammeR)
-library(stringr)
-library(tibble)
-df <- tribble(
-  ~Tema_namn, ~Aspekt, ~Indikator_namn,
-  "Medborgarengagemang och demokratisk delaktighet", "Demokratisk delaktighet",
-  "Valdeltagande i det valdistrikt som hade lägst andel röstande i senaste regionvalet, andel (%)",
-  "Medborgarengagemang och demokratisk delaktighet", "Engagemang i civilsamhället",
-  "Idrottsföreningar med LOK-stöd, antal/10 000 inv",
-  "Medborgarengagemang och demokratisk delaktighet", "Upplevd delaktighet",
-  "Lågt socialt deltagande",
-  "Medborgarengagemang och demokratisk delaktighet", "Upplevd delaktighet",
-  "Möjlighet att påverka i skolan",
-  "Trygghet och säkerhet", "Upplevd trygghet",
-  "Invånare 16-84 år som avstår från att gå ut ensam, andel (%)",
-  "Trygghet och säkerhet", "Upplevd trygghet",
-  "Elever i åk 8: Känner du dig trygg i skolan? Andel som svarat 'Helt och hållet' eller 'Till stor del', (%)",
-  "Trygghet och säkerhet", "Upplevd trygghet",
-  "Gymnasieelever i år 2: Känner du dig trygg i skolan? Andel som har svarat 'Helt och hållet' eller 'Till stor del', (%)",
-  "Trygghet och säkerhet", "Samhälls- och naturkatastrofer",
-  "B12. Antal inträffade och befarade olyckor per 1000 invånare per övergripande händelsetyp, plats och år"
-)
+
+if (!require("pacman")) install.packages("pacman")
+pacman::p_load(here, dplyr, glue, DiagrammeR, stringr, tibble)
+pacman::p_loaded(here, dplyr, glue, DiagrammeR, stringr, tibble)
+
+# 1. Importera brpplus_data_base ####
+# 1.1. Sätt path och packa upp
+# Hitta mapp där hela RProject är sparat och skapa path för /brpplus_data_base ZIP-filen
+zip_path <- here::here("data", "BRP_plus_data_base.zip")
+
+# One-block: unzip to temp, read CSV, remove temp automatically
+brpplus_data_base <- {
+  tmp_dir <- tempdir() # create a temporary folder
+  unzip(zip_path, exdir = tmp_dir) # unzip the CSV to the temp folder
+  csv_file <- list.files(tmp_dir, pattern = "\\.csv$", full.names = TRUE) # find the CSV file (assumes only one CSV in the ZIP)
+  read.csv2(csv_file, stringsAsFactors = FALSE) # read CSV
+}
+
+# Kontrollera att importen fungerade
+head(brpplus_data_base)
+n_distinct(brpplus_data_base$kpi)
+
+# 1.2. Bygg hierarkitabellen (Tema -> Aspekt -> Indikator)
+df <- brpplus_data_base %>%
+  distinct(Tema, Aspekt, kpi_text) %>%
+  rename(
+    Tema_namn = Tema,
+    Aspekt = Aspekt,
+    Indikator_namn = kpi_text
+  ) %>%
+  # Ta bort temanumret ("T1 - ", "T7 - " osv.) så etiketterna ser ut som tidigare
+  mutate(Tema_namn = sub("^T\\d+ - ", "", Tema_namn)) %>%
+  arrange(Tema_namn, Aspekt, Indikator_namn)
+
+head(df)
+n_distinct(df$Tema_namn)   # antal teman
+n_distinct(df$Indikator_namn)  # antal indikatorer
+
 # -------------------------------------------------------------
 # Organisationens officiella färger (ljus / mellan / mörk per nivå)
 # TEMA = turkos, ASPEKTER = blå, INDIKATORER = lila
