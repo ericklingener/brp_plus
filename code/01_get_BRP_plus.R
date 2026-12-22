@@ -145,6 +145,57 @@ brpplus_data_raw %>% drop_na %>% select(kpi) %>% unique %>% pull %>% sort %>% le
 
 # ####
 
+#################################################################################
+### Kombinera medellivslängd män (N00923) och kvinnor (N00925) till EN indikator
+###
+### Kolada levererar medellivslängden som två separata KPIer, båda med
+### gender = "T" i datat. Här slås de ihop till en gemensam indikator med
+### gender = K, M och T, där T = medelvärde av K och M.
+### Körs FÖRE imputeringen, så saknade värden hanteras som vanligt senare.
+#################################################################################
+
+# Nytt gemensamt ID och namn (N009XX är ledigt i Kolada)
+kpi_livslangd_id   <- "N009XX"
+kpi_livslangd_namn <- "Medellivslängd, år"
+
+# Sätt kön på de två ursprungliga KPIerna och ge dem det nya ID:t
+livslangd_mk <- brpplus_data_raw %>%
+  filter(kpi %in% c("N00923", "N00925")) %>%
+  mutate(gender   = case_when(kpi == "N00923" ~ "M",
+                              kpi == "N00925" ~ "K"),
+         kpi      = kpi_livslangd_id,
+         Kon_ford = 1)  # Indikatorn har nu båda könen
+
+# Skapa rader för Totalt (T) = medelvärde av M och K per kommun och år
+livslangd_t <- livslangd_mk %>%
+  group_by(municipality, municipality_id, year) %>%
+  summarise(
+    # Metadata-kolumner är identiska för M och K, ta första värdet
+    across(any_of(c("kpi", "municipality_type", "Lagar", "Maxar", "Kon_ford")),
+           ~ first(.x)),
+    value = if (all(is.na(value))) NA_real_ else mean(value, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(gender = "T")
+
+# Byt ut de två ursprungliga KPIerna mot den kombinerade indikatorn
+brpplus_data_raw <- brpplus_data_raw %>%
+  filter(!kpi %in% c("N00923", "N00925")) %>%
+  bind_rows(livslangd_mk, livslangd_t)
+
+# Lägg till den nya indikatorn i metadata, annars tappar joinen mot
+# metadata_kpi (Tema, Aspekt, Del, Log, Omvand_skala) senare i skriptet
+metadata_kpi <- metadata_kpi %>%
+  filter(kpi != kpi_livslangd_id) %>%
+  bind_rows(metadata_kpi %>%
+              filter(kpi == "N00923") %>%
+              mutate(kpi      = kpi_livslangd_id,
+                     kpi_text = kpi_livslangd_namn))
+
+# Kontroll: den kombinerade indikatorn ska ha tre kön (K, M, T)
+brpplus_data_raw %>% filter(kpi == kpi_livslangd_id) %>% count(gender)
+
+
 # 2. Imputering
 ################################################################################
 ### Imputera saknade värden, stegvis:
